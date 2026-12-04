@@ -11,7 +11,8 @@ function evaluate({ teams, previous = {}, records, drops, settings, txnConfig, n
   const next = {};
   const add = (team, type, player, detail, remedy, graceHours = 0) => {
     conditions.push({ key: `${team.teamId}:${type}:${player?.id || 'roster'}`, teamId: team.teamId,
-      teamName: team.teamName, type, playerId: player?.id, detail, remedy, graceHours });
+      teamName: team.teamName, type, playerId: player?.id, detail, remedy, graceHours,
+      ownerDelayMinutes: ['missing_callup', 'illegal_senddown'].includes(type) ? settings.callupSettleMinutes : 0 });
   };
   for (const team of teams) {
     const old = previous[team.teamId];
@@ -24,23 +25,39 @@ function evaluate({ teams, previous = {}, records, drops, settings, txnConfig, n
       const lastDrop = Math.max(0, ...drops.filter((d) => d.playerId === item.id && sameTeam(d.teamName))
         .map((d) => Date.parse(d.at)).filter(Number.isFinite));
       const resetTenure = before && lastDrop > (old?.at || 0);
-      const receipt = records.some((r) => r.kind === 'callup' && r.playerId === item.id && sameTeam(r.teamName) &&
-        Date.parse(r.createdAt || r.at || '') > lastDrop && r.threadId);
+      const receiptAt = Math.max(0, ...records.filter((r) => r.kind === 'callup' && r.playerId === item.id && sameTeam(r.teamName) && r.threadId)
+        .map((r) => Date.parse(r.createdAt || r.at || '')).filter((at) => at > lastDrop && at <= now));
+      const receipt = receiptAt > 0;
       const requiresCallup = !resetTenure && (before?.requiresCallup ||
-        (before && minorsContract(before) && pro(item) && before.status === 'MINORS'));
-      const promoted = !resetTenure && (before?.promoted || (before && pro(before) && !minorsContract(before)));
+        (before && pro(item) && before.status === 'MINORS'));
+      // Legacy `promoted` also meant "requested" and cannot prove an observed promotion.
+      const observedBefore = !resetTenure && (before?.promotionObservedAt ||
+        (before && pro(before) && (old.seasonActive !== false || !minorsContract(before)) &&
+          !(before.status === 'RESERVE' && before.reserveGraceUntil > old.at && minorsContract(before)) ? old.at : 0));
       const reserveGraceUntil = !resetTenure && (before?.reserveGraceUntil ||
         (!before && old && item.status === 'RESERVE' && minorsContract(item) && minorsCount >= 30
           ? now + settings.rosterGraceHours * HOUR : 0));
-      const inReserveGrace = item.status === 'RESERVE' && reserveGraceUntil > now && !promoted && !receipt;
-      tracked.push({ ...item, requiresCallup: Boolean(requiresCallup), promoted: Boolean(promoted || receipt ||
-        (settings.seasonActive && pro(item) && !inReserveGrace && (minorsContract(item) || requiresCallup))), reserveGraceUntil });
+      const inReserveGrace = item.status === 'RESERVE' && reserveGraceUntil > now && !observedBefore && !receipt;
+      const promotionObservedAt = observedBefore || ((pro(item) && !inReserveGrace && (settings.seasonActive || !minorsContract(item))) ||
+        (item.status === 'INJURED_RESERVE' && !minorsContract(item)) ? now : 0);
+      const callupCompletedAt = (!resetTenure && before?.callupCompletedAt) ||
+        (!resetTenure && receipt && before && old.at >= receiptAt && before.status !== 'MINORS' && !minorsContract(before) ? old.at : 0) ||
+        (receipt && item.status !== 'MINORS' && !minorsContract(item) ? now : 0);
+      const processing = receipt && !callupCompletedAt && (item.status === 'MINORS' || minorsContract(item));
+      tracked.push({ ...item, requiresCallup: Boolean(requiresCallup), promotionObservedAt,
+        callupCompletedAt, reserveGraceUntil });
+
+      if (settings.seasonActive && processing) {
+        add(team, 'callup_pending', item, `${item.name}'s filed callup is awaiting roster or contract processing.`,
+          'Commish: finish moving the player to the parent roster and updating the contract. Thread locking alone does not determine roster completion.');
+        Object.assign(conditions.at(-1), { commishOnly: true, notifyAfterAt: receiptAt + settings.callupProcessingHours * HOUR });
+      }
 
       if (settings.seasonActive && pro(item) && !inReserveGrace && !receipt && (minorsContract(item) || requiresCallup)) {
         add(team, 'missing_callup', item, `${item.name} is on the NHL roster without a matching /minors-callup record.`,
           `Use /minors-callup player:${item.id} for_team:${team.teamName}. If the contract is already pro, ask the commish to backfill it. A callup cannot be undone by sending the player down.`);
       }
-      if (item.status === 'MINORS' && (!minorsContract(item) || (settings.seasonActive && promoted))) {
+      if (item.status === 'MINORS' && !processing && (!minorsContract(item) || (settings.seasonActive && observedBefore))) {
         add(team, 'illegal_senddown', item, `${item.name} is in minors with ${!minorsContract(item) ? `a ${item.contract} pro contract` : 'an observed prior promotion'}.`,
           'Move the player out of minors and ask the commish to confirm the contract. Do not drop/re-add to evade the 48-hour rule.');
       }
@@ -70,7 +87,7 @@ function evaluate({ teams, previous = {}, records, drops, settings, txnConfig, n
     if (team.cap.used > team.cap.cap + 0.01) add(team, 'cap_limit', null,
       `${team.teamName} uses $${team.cap.used.toLocaleString('en-US')} of its Fantrax-adjusted $${team.cap.cap.toLocaleString('en-US')} cap (including dead cap).`,
       'Contact the commish to bring the team under its adjusted cap. Dropping a guaranteed contract may not save cap.');
-    next[team.teamId] = { items: tracked, at: now };
+    next[team.teamId] = { items: tracked, at: now, seasonActive: settings.seasonActive };
   }
   return { conditions, snapshot: next };
 }

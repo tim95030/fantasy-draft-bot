@@ -83,8 +83,8 @@ function createMonitor({ collect = source.collect, getEvidence = evidence, getCo
         }
         for (const condition of result.conditions) {
           const existing = state.incidents[condition.key];
-          state.incidents[condition.key] = existing ? { ...existing, ...condition } :
-            { ...condition, firstSeenAt: at, ownerNotified: {}, cycles: 0, escalatedTo: {}, deliveryFailedTo: {} };
+          state.incidents[condition.key] = existing ? { ...existing, firstSeenScan: existing.firstSeenScan ?? state.scan, ...condition } :
+            { ...condition, firstSeenAt: at, firstSeenScan: state.scan, ownerNotified: {}, cycles: 0, escalatedTo: {}, deliveryFailedTo: {} };
         }
         state.snapshot = result.snapshot;
       }
@@ -103,6 +103,23 @@ function createMonitor({ collect = source.collect, getEvidence = evidence, getCo
       }
       for (const issue of Object.values(state.incidents)) {
         if (issue.baseline) continue;
+        if (issue.commishOnly) {
+          if (at < issue.notifyAfterAt) continue;
+          for (const id of new Set(settings.commishUserIds)) {
+            const key = `${id}:processing`;
+            if (issue.escalatedTo[key]) continue;
+            try {
+              await dm(id, `**Roster monitor — callup awaiting processing**\n${issue.teamName}: ${issue.detail}\n` +
+                `${issue.remedy}\nThe ${settings.callupProcessingHours}-hour processing window has elapsed. ` +
+                `No owner violation warning was sent for this pending callup.\n\n${store.settingsHint(settings)}`);
+              issue.escalatedTo[key] = at;
+              storage.write('state', state);
+            } catch (err) { console.warn(`Roster monitor processing DM failed for ${id}: ${err.message}`); }
+          }
+          continue;
+        }
+        if (issue.ownerDelayMinutes && (at < issue.firstSeenAt + issue.ownerDelayMinutes * 60_000 ||
+            state.scan <= issue.firstSeenScan)) continue;
         const team = order.teams.find((t) => fantrax.normalizeTeamName(t.teamName) === fantrax.normalizeTeamName(issue.teamName));
         const owners = team ? ownerIds(team) : [];
         const alreadyWarned = Object.values(issue.ownerNotified).some((n) => n.scan < state.scan);

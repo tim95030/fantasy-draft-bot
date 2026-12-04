@@ -53,3 +53,15 @@ test('new command bypasses draft-channel gate without changing gates on existing
   await event.execute(blocked, { commands: new Map([['draft-status', { execute: async () => { throw new Error('Must not run'); } }]]) });
   assert.match(blocked.response.content, /No draft channel set/);
 });
+
+test('commish can adjust callup windows without overwriting existing recipients or cadence', async () => {
+  const before = settings.loadSettings();
+  await command.execute(interaction('commish', { callup_processing_hours: 4, callup_settle_minutes: 45 }));
+  const saved = settings.loadSettings();
+  assert.equal(saved.callupProcessingHours, 4); assert.equal(saved.callupSettleMinutes, 45);
+  assert.equal(saved.intervalMinutes, before.intervalMinutes);
+  assert.deepEqual(saved.commishUserIds, before.commishUserIds);
+  assert.match(settings.settingsHint(saved), /callup_processing_hours:4 callup_settle_minutes:45/);
+  await assert.rejects(command.execute(interaction('commish', { callup_processing_hours: 0 })), /Invalid/);
+  assert.deepEqual(settings.loadSettings(), saved);
+});

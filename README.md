@@ -604,6 +604,29 @@ enabling it. `season_active:false` pauses in-season callup/promotion checks with
 pausing cap, roster-size, or new-acquisition checks. Run `npm run test:monitor` for isolated
 mocked checks without contacting Discord.
 
+### Callup processing and warning delays
+
+A filed `/minors-callup` request is proof of a request, not proof the player has already
+been promoted. The monitor allows roster and contract changes in either order. While
+the filed callup is incomplete, it sends no owner violation warning; after two hours,
+it sends one "callup awaiting processing" notice to the commish. Moving out of minors
+and receiving a pro contract completes processing, independently of thread locking.
+A completed callup's later senddown is still checked normally.
+
+Missing-callup and illegal-senddown owner warnings wait at least 30 minutes from first
+observation and require confirmation on a later successful scan. A correction during
+that interval cancels the warning. Failed scans cannot confirm a warning. The existing
+four-cycle escalation starts only after the actual owner warning; cap and roster-space
+rules keep their existing timing. The commish can adjust both callup delays:
+
+```
+/roster-monitor settings callup_processing_hours:2 callup_settle_minutes:30
+```
+
+Processing windows accept 1–168 hours; settling delays accept 5–1440 minutes. Outstanding
+windows use the current settings. Existing monitor state and baseline are preserved;
+legacy request-only promotion flags are no longer treated as proof of promotion.
+
 ## Lineup activity (commish and authorized testers)
 
 `/lineup-activity report` privately lists every team's last recorded lineup change,

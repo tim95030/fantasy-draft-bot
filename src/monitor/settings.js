@@ -8,6 +8,8 @@ const DEFAULTS = {
   escalateAfterCycles: 4,
   seasonActive: true,
   rosterGraceHours: 72,
+  callupProcessingHours: 2,
+  callupSettleMinutes: 30,
   commishUserIds: [],
   baselineUserIds: [],
 };
@@ -37,6 +39,10 @@ function validateSettings(settings) {
   if (!Array.isArray(settings.commishUserIds) || !Array.isArray(settings.baselineUserIds)) {
     throw new Error('Invalid roster monitor notification recipients.');
   }
+  if (!Number.isInteger(settings.callupProcessingHours) || settings.callupProcessingHours < 1 || settings.callupProcessingHours > 168 ||
+      !Number.isInteger(settings.callupSettleMinutes) || settings.callupSettleMinutes < 5 || settings.callupSettleMinutes > 1440) {
+    throw new Error('Invalid roster monitor callup timing settings.');
+  }
   return settings;
 }
 
@@ -47,7 +53,9 @@ function loadSettings() {
 function settingsHint(settings) {
   return `Checks every ${settings.intervalMinutes} minutes; escalation after ${settings.escalateAfterCycles} successful cycles ` +
     `(${settings.intervalMinutes * settings.escalateAfterCycles} minutes after owner notification; rule-specific grace periods apply).\n` +
-    `Commish can adjust:\n\`/roster-monitor settings interval_minutes:${settings.intervalMinutes} escalate_after_cycles:${settings.escalateAfterCycles}\``;
+    `Commish can adjust:\n\`/roster-monitor settings interval_minutes:${settings.intervalMinutes} escalate_after_cycles:${settings.escalateAfterCycles}\`\n` +
+    `Callup processing window: ${settings.callupProcessingHours} hours; owner warning settling delay: ${settings.callupSettleMinutes} minutes.\n` +
+    `\`/roster-monitor settings callup_processing_hours:${settings.callupProcessingHours} callup_settle_minutes:${settings.callupSettleMinutes}\``;
 }
 
 module.exports = { DEFAULTS, read, write, loadSettings, validateSettings, settingsHint };
