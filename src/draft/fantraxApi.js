@@ -18,9 +18,14 @@ async function requestGeneral(endpoint, params = {}, { fetcher = fetch, apiKey =
     'Fantrax now requires an API key. The bot administrator must configure FANTRAX_API_KEY before roster commands can run.',
     endpoint, 'FANTRAX_API_KEY_REQUIRED');
   const safe = (value) => String(value).split(key).join('[redacted]').slice(0, 800);
+  const url = new URL(`https://www.fantrax.com/fxea/general/${endpoint}`);
+  // League routing reads query parameters before JSON parsing; player endpoints read the body.
+  for (const [name, value] of Object.entries(params)) {
+    if (name !== 'apiKey' && value !== undefined) url.searchParams.set(name, String(value));
+  }
   let response;
   try {
-    response = await fetcher(`https://www.fantrax.com/fxea/general/${endpoint}`, {
+    response = await fetcher(url.toString(), {
       method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json',
         'User-Agent': `fantasy-draft-bot/${version} (+discord)` },
       body: JSON.stringify({ ...params, apiKey: key }), signal: AbortSignal.timeout(20_000),

@@ -42,7 +42,7 @@ test('missing credentials fail before sending an unauthenticated request', async
 
 test('official API requests carry the key only in the JSON body and retain query parameters', async () => {
   const result = await requestGeneral('getPlayerIds', { sport: 'NHL' }, { apiKey: key, fetcher: async (url, options) => {
-    assert.equal(url, 'https://www.fantrax.com/fxea/general/getPlayerIds');
+    assert.equal(url, 'https://www.fantrax.com/fxea/general/getPlayerIds?sport=NHL');
     assert.ok(!url.includes(key)); assert.equal(options.method, 'POST');
     assert.deepEqual(JSON.parse(options.body), { sport: 'NHL', apiKey: key });
     assert.equal(options.headers['Content-Type'], 'application/json');
@@ -86,7 +86,7 @@ function dropFixture(t, league) {
 test('drop filing works through the authenticated roster client without changing transaction behavior', async (t) => {
   dropFixture(t, 'success-league'); const messages = [];
   t.mock.method(global, 'fetch', async (url, options) => {
-    assert.equal(url, 'https://www.fantrax.com/fxea/general/getTeamRosters');
+    assert.equal(url, 'https://www.fantrax.com/fxea/general/getTeamRosters?leagueId=success-league');
     assert.deepEqual(JSON.parse(options.body), { leagueId: 'success-league', apiKey: key });
     return response(roster);
   });
@@ -113,11 +113,24 @@ test('API denial cannot create a Discord thread or record a drop and a later ret
 test('directory and team-list requests use the same authenticated client', async (t) => {
   env(t, 'directory-league'); const seen = [];
   t.mock.method(global, 'fetch', async (url, options) => {
-    const params = JSON.parse(options.body); assert.equal(params.apiKey, key); seen.push(url.split('/').pop());
-    return response(url.endsWith('getPlayerIds') ? { a: { fantraxId: 'iplayer1', name: 'Goalie, Test', position: 'G', team: 'NYI' } } :
+    const params = JSON.parse(options.body); assert.equal(params.apiKey, key); seen.push(new URL(url).pathname.split('/').pop());
+    return response(new URL(url).pathname.endsWith('getPlayerIds') ? { a: { fantraxId: 'iplayer1', name: 'Goalie, Test', position: 'G', team: 'NYI' } } :
       { teamInfo: { a: { id: 'team', name: 'Example' } } });
   });
   assert.equal((await fantrax.fetchPlayerDirectory()).get('player1').name, 'Test Goalie');
   assert.deepEqual(await fantrax.fetchLeagueTeams(), [{ id: 'team', name: 'Example' }]);
   assert.deepEqual(seen, ['getPlayerIds', 'getLeagueInfo']);
+});
+
+
+test('league routing receives leagueId in the URL while authentication remains in the JSON body', async () => {
+  for (const endpoint of ['getLeagueInfo', 'getTeamRosters']) {
+    await requestGeneral(endpoint, { leagueId: 'league-id' }, { apiKey: key, fetcher: async (url, options) => {
+      const target = new URL(url);
+      assert.equal(target.searchParams.get('leagueId'), 'league-id');
+      assert.equal(target.searchParams.has('apiKey'), false);
+      assert.deepEqual(JSON.parse(options.body), { leagueId: 'league-id', apiKey: key });
+      return response({ ok: true });
+    } });
+  }
 });
