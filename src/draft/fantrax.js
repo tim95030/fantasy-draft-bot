@@ -3,6 +3,8 @@
  * Player ids from the API omit the sheet `i` prefix used in Discord CSVs.
  */
 
+const { requestGeneral } = require('./fantraxApi');
+
 const CACHE_MS = 60_000;
 let _cache = null;
 
@@ -32,23 +34,6 @@ function getLeagueId() {
   return String(process.env.FANTRAX_LEAGUE_ID || '').trim();
 }
 
-async function fetchJson(url) {
-  const res = await fetch(url, {
-    headers: {
-      Accept: 'application/json',
-      'User-Agent': 'fantasy-draft-bot/1.0 (+discord)',
-    },
-  });
-  if (!res.ok) {
-    throw new Error(`Fantrax HTTP ${res.status} for ${url}`);
-  }
-  const data = await res.json();
-  if (data && typeof data === 'object' && data.error) {
-    throw new Error(`Fantrax API error: ${data.error}`);
-  }
-  return data;
-}
-
 /**
  * @returns {Promise<{ leagueId: string, period: any, byPlayerId: Map<string, string>, teamCount: number, playerCount: number }>}
  */
@@ -67,8 +52,7 @@ async function fetchRosterOwnership({ force = false } = {}) {
     return _cache.data;
   }
 
-  const url = `https://www.fantrax.com/fxea/general/getTeamRosters?leagueId=${encodeURIComponent(leagueId)}`;
-  const data = await fetchJson(url);
+  const data = await requestGeneral('getTeamRosters', { leagueId });
   const rosters = data.rosters && typeof data.rosters === 'object' ? data.rosters : {};
   const byPlayerId = new Map();
   /** @type {Map<string, { id: string, teamName: string, contract: string, salary: number|null, status: string, position: string }>} */
@@ -124,11 +108,11 @@ function displayName(raw) {
 }
 
 /**
- * Every NHL player Fantrax knows about (no login needed).
+ * Every NHL player Fantrax knows about (requires the configured API key).
  * @returns {Promise<Map<string, { id: string, name: string, team: string, position: string }>>}
  */
 async function fetchPlayerDirectory() {
-  const data = await fetchJson('https://www.fantrax.com/fxea/general/getPlayerIds?sport=NHL');
+  const data = await requestGeneral('getPlayerIds', { sport: 'NHL' });
   const out = new Map();
   for (const p of Object.values(data || {})) {
     const id = normalizeFantraxId(p?.fantraxId);
@@ -189,9 +173,7 @@ async function fetchTeamCap(teamId) {
 async function fetchLeagueTeams() {
   const leagueId = getLeagueId();
   if (!leagueId) throw new Error('FANTRAX_LEAGUE_ID is not set in .env');
-  const data = await fetchJson(
-    `https://www.fantrax.com/fxea/general/getLeagueInfo?leagueId=${encodeURIComponent(leagueId)}`,
-  );
+  const data = await requestGeneral('getLeagueInfo', { leagueId });
   return Object.values(data.teamInfo || {}).map((t) => ({
     id: String(t.id),
     name: String(t.name || '').trim(),

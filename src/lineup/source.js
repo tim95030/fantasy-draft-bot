@@ -1,4 +1,5 @@
 const { getLeagueId } = require('../draft/fantrax');
+const { requestGeneral } = require('../draft/fantraxApi');
 
 const OFFSETS = { EST: -300, EDT: -240, UTC: 0, GMT: 0, PST: -480, PDT: -420 };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -63,9 +64,9 @@ async function request(url, options, fetcher) {
   return body;
 }
 
-async function collect({ leagueId = getLeagueId(), fetcher = fetch, now = Date.now() } = {}) {
+async function collect({ leagueId = getLeagueId(), fetcher = fetch, now = Date.now(), apiKey = process.env.FANTRAX_API_KEY } = {}) {
   if (!leagueId) throw new Error('FANTRAX_LEAGUE_ID is not set');
-  const league = await request(`https://www.fantrax.com/fxea/general/getLeagueInfo?leagueId=${encodeURIComponent(leagueId)}`, {}, fetcher);
+  const league = await requestGeneral('getLeagueInfo', { leagueId }, { fetcher, apiKey });
   const teams = Object.values(league.teamInfo || {});
   if (teams.length !== 32 || new Set(teams.map((t) => t.id)).size !== 32 || teams.some((t) => !t.id || !t.name)) {
     throw new Error('Incomplete lineup league team list');

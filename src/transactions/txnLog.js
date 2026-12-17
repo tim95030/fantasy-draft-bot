@@ -10,6 +10,7 @@ function serializeErr(err) {
     status: err.status ?? err.httpStatus ?? err.statusCode,
     method: err.method,
     url: err.url,
+    endpoint: err.endpoint,
     discordCode: raw?.code,
     discordMessage: raw?.message ? String(raw.message).slice(0, 500) : undefined,
   };
@@ -71,6 +72,7 @@ function reportTxnCommandFailure(interaction, err, meta) {
 function failureKindFromErr(err) {
   const root = err?.cause || err;
   const code = root?.code ?? root?.rawError?.code ?? err?.code ?? err?.rawError?.code;
+  if (err?.name === 'FantraxApiError') return 'fantrax_api';
   if (code === 50001) return 'discord_missing_access';
   if (code === 50013) return 'discord_missing_permissions';
   if (err instanceof Error && code === undefined) return 'validation';

@@ -1,4 +1,5 @@
 const fantrax = require('../draft/fantrax');
+const { requestGeneral } = require('../draft/fantraxApi');
 
 async function json(url, options = {}) {
   const response = await fetch(url, { ...options, signal: AbortSignal.timeout(20_000) });
@@ -40,7 +41,7 @@ function parseTeam(data, teamId, teamName) {
 async function collect() {
   const leagueId = fantrax.getLeagueId();
   if (!leagueId) throw new Error('FANTRAX_LEAGUE_ID is not set');
-  const league = await json(`https://www.fantrax.com/fxea/general/getLeagueInfo?leagueId=${encodeURIComponent(leagueId)}`);
+  const league = await requestGeneral('getLeagueInfo', { leagueId });
   const teams = Object.values(league.teamInfo || {});
   if (teams.length !== 32) throw new Error(`Expected 32 Fantrax teams, received ${teams.length}`);
   const output = [];

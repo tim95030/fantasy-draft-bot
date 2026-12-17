@@ -55,7 +55,7 @@ test('collector reads all 32 teams with bounded concurrency and the read-only hi
   const teams = Array.from({ length: 32 }, (_, i) => ({ id: `team${i}`, name: `Team ${i}` }));
   let active = 0, max = 0, calls = 0;
   const fetcher = async (url, options) => {
-    if (!options.method) return { ok: true, json: async () => ({ teamInfo: teams }) };
+    if (url.includes('/getLeagueInfo')) return { ok: true, json: async () => ({ teamInfo: teams }) };
     calls++; active++; max = Math.max(active, max);
     const msg = JSON.parse(options.body).msgs[0];
     assert.equal(msg.method, 'getTransactionDetailsHistory'); assert.equal(msg.data.view, 'LINEUP_CHANGE');
@@ -64,13 +64,13 @@ test('collector reads all 32 teams with bounded concurrency and the read-only hi
     await new Promise(resolve => setImmediate(resolve)); active--;
     return { ok: true, json: async () => ({ responses: [{ data: fixture(msg.data.team) }] }) };
   };
-  const result = await collect({ leagueId: 'league', fetcher, now });
+  const result = await collect({ leagueId: 'league', apiKey: 'test-key', fetcher, now });
   assert.equal(result.teams.length, 32); assert.equal(calls, 32); assert.equal(max, 4);
 });
 
 test('HTTP-200 API errors and incomplete league lists are not accepted as empty histories', async () => {
   for (const body of [{ pageError: { text: 'denied' } }, { teamInfo: [] }]) {
-    await assert.rejects(collect({ leagueId: 'league', fetcher: async () => ({ ok: true, json: async () => body }) }));
+    await assert.rejects(collect({ leagueId: 'league', apiKey: 'test-key', fetcher: async () => ({ ok: true, json: async () => body }) }));
   }
 });
 
@@ -86,8 +86,8 @@ test('history must remain newest-first before trusting its first page as latest 
 
 test('one failed team read fails the collection instead of returning a partial league', async () => {
   const teams = Array.from({ length: 32 }, (_, i) => ({ id: `team${i}`, name: `Team ${i}` }));
-  await assert.rejects(collect({ leagueId: 'league', now, fetcher: async (url, options) => {
-    if (!options.method) return { ok: true, json: async () => ({ teamInfo: teams }) };
+  await assert.rejects(collect({ leagueId: 'league', apiKey: 'test-key', now, fetcher: async (url, options) => {
+    if (url.includes('/getLeagueInfo')) return { ok: true, json: async () => ({ teamInfo: teams }) };
     const teamId = JSON.parse(options.body).msgs[0].data.team;
     return { ok: true, json: async () => ({ responses: [teamId === 'team2' ? { pageError: { code: 'WARNING' } } : { data: fixture(teamId) }] }) };
   } }), /unavailable/);

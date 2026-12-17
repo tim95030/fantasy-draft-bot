@@ -90,7 +90,19 @@ Admins can compare Discord picks to live Fantrax team rosters (read-only API). M
 - **Pending** — Discord pick not on any Fantrax roster yet
 - **Wrong team** — on a Fantrax roster, but not the Discord fantasy team
 
-Set `FANTRAX_LEAGUE_ID` in the host `.env` (no secret needed for public roster reads).
+Set `FANTRAX_LEAGUE_ID` and `FANTRAX_API_KEY` in the host `.env`.
+Fantrax now requires an approved key for its official API, including roster and player
+lookups used by drops, adds, callups, roster checks, and lineup activity. Request a
+**single-league key** at [Fantrax Developer](https://www.fantrax.com/developer); Fantrax
+reviews requests and emails approved keys. The league-support bot use case needs only
+a single-league key, which also permits player-ID lookups.
+
+Keys are sent in JSON POST bodies to Fantrax and must never be placed in command
+arguments, URLs, Discord messages, or committed files. Missing or rejected keys stop
+roster commands safely before any Discord transaction is created. After configuring
+the key in the server's ignored `.env`, restart the bot and verify read-only roster and
+player-directory refreshes before retrying failed commands. Failed commands are not
+automatically replayed.
 
 Debug actions are appended to `data/audit.jsonl` on the host (picks, skips, queue edits, autodraft attempts). Every queue mutation includes `before`/`after` snapshots (add/remove/move/clear, purge-on-draft, peek/startup prune of taken/missing ids). Failed FA commands log **`txn.fail`** with user id, command name, `failureKind` (`validation`, `discord_missing_access`, `discord_missing_permissions`, `error`), serialized Discord error codes, and the exact ephemeral text shown to the user.
 
